@@ -412,6 +412,9 @@ type AdminUsageLog struct {
 	// AccountRateMultiplier 账号计费倍率快照（nil 表示按 1.0 处理）
 	AccountRateMultiplier *float64 `json:"account_rate_multiplier"`
 
+	// OriginalCacheCreationTokens 虚增前的原始 cache_creation_tokens（0 = 未虚增）
+	OriginalCacheCreationTokens int `json:"original_cache_creation_tokens,omitempty"`
+
 	// IPAddress 用户请求 IP（仅管理员可见）
 	IPAddress *string `json:"ip_address,omitempty"`
 
