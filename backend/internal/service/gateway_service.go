@@ -3851,7 +3851,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, fmt.Errorf("parse request: empty request")
 	}
 
-	if account != nil && account.IsAnthropicFullPassthroughEnabled() {
+	if account != nil && account.IsAnthropicFullPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
 		return s.forwardAnthropicFullPassthroughWithInput(ctx, c, account, anthropicPassthroughForwardInput{
 			Body:          parsed.Body,
 			RequestModel:  parsed.Model,
@@ -3861,7 +3861,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		})
 	}
 
-	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
+	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
 		passthroughBody := parsed.Body
 		passthroughModel := parsed.Model
 		if passthroughModel != "" {
@@ -3916,7 +3916,32 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	isClaudeCode := isClaudeCodeRequest(ctx, c, parsed)
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
-	if shouldMimicClaudeCode {
+	// 账号级别强制 CC 上游伪装
+	forceClaudeCodeUpstream := account.IsForceClaudeCodeUpstreamEnabled()
+	if forceClaudeCodeUpstream && !shouldMimicClaudeCode {
+		// 轻量伪装：仅注入缺失的 CC 必需字段（system prompt + metadata），不做 body 规范化。
+		// 这避免了 normalizeClaudeOAuthRequestBody 修改 body（删 temperature、加空 tools[] 等），
+		// 防止上游 Sub2API 的请求体完整性校验失败。
+		if !strings.Contains(strings.ToLower(reqModel), "haiku") &&
+			!systemIncludesClaudeCodePrompt(parsed.System) {
+			body = injectClaudeCodePrompt(body, parsed.System)
+		}
+		// 注入 metadata.user_id（如果客户端没有提供）
+		if parsed.MetadataUserID == "" {
+			fakeDeviceID := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			sessionID := uuid.NewString()
+			metadataUserID := FormatMetadataUserID(fakeDeviceID, "", sessionID, "2.2.0")
+			if next, changed := ensureClaudeOAuthMetadataUserID(body, metadataUserID); changed {
+				body = next
+			}
+		}
+	}
+
+	if forceClaudeCodeUpstream {
+		shouldMimicClaudeCode = true
+	}
+
+	if shouldMimicClaudeCode && !forceClaudeCodeUpstream {
 		// 智能注入 Claude Code 系统提示词（仅 OAuth/SetupToken 账号需要）
 		// 条件：1) OAuth/SetupToken 账号  2) 不是 Claude Code 客户端  3) 不是 Haiku 模型  4) system 中还没有 Claude Code 提示词
 		if !strings.Contains(strings.ToLower(reqModel), "haiku") &&
@@ -5780,8 +5805,15 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 			setHeaderRaw(req.Header, "anthropic-beta", stripBetaTokensWithSet(s.getBetaHeader(modelID, clientBetaHeader), effectiveDropSet))
 		}
 	} else {
-		// API-key accounts: apply beta policy filter to strip controlled tokens
-		if existingBeta := getHeaderRaw(req.Header, "anthropic-beta"); existingBeta != "" {
+		// API-key accounts
+		if mimicClaudeCode {
+			// 强制 CC 上游伪装：注入 CC 请求头 + anthropic-beta
+			applyClaudeCodeMimicHeaders(req, reqStream)
+			incomingBeta := getHeaderRaw(req.Header, "anthropic-beta")
+			requiredBetas := []string{claude.BetaInterleavedThinking}
+			setHeaderRaw(req.Header, "anthropic-beta", mergeAnthropicBetaDropping(requiredBetas, incomingBeta, effectiveDropWithClaudeCodeSet))
+		} else if existingBeta := getHeaderRaw(req.Header, "anthropic-beta"); existingBeta != "" {
+			// apply beta policy filter to strip controlled tokens
 			setHeaderRaw(req.Header, "anthropic-beta", stripBetaTokensWithSet(existingBeta, effectiveDropSet))
 		} else if s.cfg != nil && s.cfg.Gateway.InjectBetaForAPIKey {
 			// API-key：仅在请求显式使用 beta 特性且客户端未提供时，按需补齐（默认关闭）
@@ -5794,7 +5826,8 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	}
 
 	// 同步 X-Claude-Code-Session-Id 头：取 body 中已处理的 metadata.user_id 的 session_id 覆盖
-	if sessionHeader := getHeaderRaw(req.Header, "X-Claude-Code-Session-Id"); sessionHeader != "" {
+	// 强制 CC 伪装时也主动设置（即使客户端没有发送该 header）
+	if sessionHeader := getHeaderRaw(req.Header, "X-Claude-Code-Session-Id"); sessionHeader != "" || mimicClaudeCode {
 		if uid := gjson.GetBytes(body, "metadata.user_id").String(); uid != "" {
 			if parsed := ParseMetadataUserID(uid); parsed != nil {
 				setHeaderRaw(req.Header, "X-Claude-Code-Session-Id", parsed.SessionID)
@@ -8286,11 +8319,11 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		return fmt.Errorf("parse request: empty request")
 	}
 
-	if account != nil && account.IsAnthropicFullPassthroughEnabled() {
+	if account != nil && account.IsAnthropicFullPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
 		return s.forwardCountTokensAnthropicFullPassthrough(ctx, c, account, parsed.Body)
 	}
 
-	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
+	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
 		passthroughBody := parsed.Body
 		if reqModel := parsed.Model; reqModel != "" {
 			if mappedModel := account.GetMappedModel(reqModel); mappedModel != reqModel {
@@ -8315,6 +8348,11 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 
 	isClaudeCode := isClaudeCodeRequest(ctx, c, parsed)
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
+
+	// 账号级别强制 CC 上游伪装
+	if account.IsForceClaudeCodeUpstreamEnabled() {
+		shouldMimicClaudeCode = true
+	}
 
 	if shouldMimicClaudeCode {
 		normalizeOpts := claudeOAuthNormalizeOptions{stripSystemCacheControl: true}

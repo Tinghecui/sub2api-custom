@@ -1137,6 +1137,36 @@
         </div>
       </div>
 
+      <!-- Anthropic API Key 强制 CC 上游伪装 -->
+      <div
+        v-if="account?.platform === 'anthropic' && account?.type === 'apikey'"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div class="flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.anthropic.forceClaudeCodeUpstream') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.anthropic.forceClaudeCodeUpstreamDesc') }}
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="forceClaudeCodeUpstream = !forceClaudeCodeUpstream"
+            :class="[
+              'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+              forceClaudeCodeUpstream ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
+            ]"
+          >
+            <span
+              :class="[
+                'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                forceClaudeCodeUpstream ? 'translate-x-5' : 'translate-x-0'
+              ]"
+            />
+          </button>
+        </div>
+      </div>
+
       <!-- API Key / Bedrock 账号配额限制 -->
       <div v-if="account?.type === 'apikey' || account?.type === 'bedrock'" class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4">
         <div class="mb-3">
@@ -1894,6 +1924,7 @@ const openaiPassthroughEnabled = ref(false)
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const codexCLIOnlyEnabled = ref(false)
+const forceClaudeCodeUpstream = ref(false)
 const anthropicPassthroughMode = ref<AnthropicPassthroughMode>(ANTHROPIC_PASSTHROUGH_MODE_COMPAT)
 const editQuotaLimit = ref<number | null>(null)
 const editQuotaDailyLimit = ref<number | null>(null)
@@ -2095,6 +2126,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   codexCLIOnlyEnabled.value = false
+  forceClaudeCodeUpstream.value = false
   anthropicPassthroughMode.value = ANTHROPIC_PASSTHROUGH_MODE_COMPAT
   if (newAccount.platform === 'openai' && (newAccount.type === 'oauth' || newAccount.type === 'apikey')) {
     openaiPassthroughEnabled.value = extra?.openai_passthrough === true || extra?.openai_oauth_passthrough === true
@@ -2119,6 +2151,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     (newAccount.type === 'oauth' || newAccount.type === 'setup-token' || newAccount.type === 'apikey')
   ) {
     anthropicPassthroughMode.value = resolveAnthropicPassthroughModeFromExtra(extra, newAccount.type)
+    if (newAccount.type === 'apikey') {
+      forceClaudeCodeUpstream.value = extra?.force_claude_code_upstream === true
+    }
   }
 
   // Load quota limit for apikey/bedrock accounts (bedrock quota is also loaded in its own branch above)
@@ -2354,6 +2389,14 @@ const buildAnthropicExtra = (
   type: AccountType | null = props.account?.type ?? null
 ): Record<string, unknown> | undefined => {
   const extra = writeAnthropicPassthroughModeToExtra(base, type, anthropicPassthroughMode.value)
+  // 强制 CC 上游伪装（仅 API Key 账号）
+  if (type === 'apikey') {
+    if (forceClaudeCodeUpstream.value) {
+      extra.force_claude_code_upstream = true
+    } else {
+      delete extra.force_claude_code_upstream
+    }
+  }
   return Object.keys(extra).length > 0 ? extra : undefined
 }
 

@@ -164,7 +164,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldSupportedModelScopes,
 				group.FieldAllowMessagesDispatch,
 				group.FieldDefaultMappedModel,
-				group.FieldMessagesDispatchModelConfig,
+				// group.FieldMessagesDispatchModelConfig, // removed from Ent schema
 				group.FieldCacheCreationInflatePercent,
 				group.FieldCacheCreationInflateFixed,
 			)
@@ -657,7 +657,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		RequireOAuthOnly:                g.RequireOauthOnly,
 		RequirePrivacySet:               g.RequirePrivacySet,
 		DefaultMappedModel:              g.DefaultMappedModel,
-		MessagesDispatchModelConfig:     g.MessagesDispatchModelConfig,
+		// MessagesDispatchModelConfig:     g.MessagesDispatchModelConfig, // removed from Ent schema
 		CacheCreationInflatePercent:     g.CacheCreationInflatePercent,
 		CacheCreationInflateFixed:       g.CacheCreationInflateFixed,
 		CreatedAt:                       g.CreatedAt,

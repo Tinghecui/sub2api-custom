@@ -2443,7 +2443,10 @@ export default {
           'Anthropic `messages` / `count_tokens` 的请求侧协议模式。`compat` 保持现有兼容链路，`auth_only` 仅替换认证，`full` 尽量保留原始请求头与请求体并只注入上游认证。',
         passthroughModeCompat: 'compat（兼容模式）',
         passthroughModeAuthOnly: 'auth_only（仅替换认证）',
-        passthroughModeFull: 'full（完整透传）'
+        passthroughModeFull: 'full（完整透传）',
+        forceClaudeCodeUpstream: '强制 CC 上游伪装',
+        forceClaudeCodeUpstreamDesc:
+          '开启后，通过此账号转发的所有请求都会注入 Claude Code 客户端特征（User-Agent、请求头、系统提示词、metadata）。适用于上游为开启了 CC 客户端限制的其他 Sub2API 实例。'
       },
       modelRestriction: '模型限制（可选）',
       modelWhitelist: '模型白名单',

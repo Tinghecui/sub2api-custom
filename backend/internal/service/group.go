@@ -56,7 +56,8 @@ type Group struct {
 	AllowMessagesDispatch bool
 	RequireOAuthOnly      bool // 仅允许非 apikey 类型账号关联（OpenAI/Antigravity/Anthropic/Gemini）
 	RequirePrivacySet     bool // 调度时仅允许 privacy 已成功设置的账号（OpenAI/Antigravity/Anthropic/Gemini）
-	DefaultMappedModel    string
+	DefaultMappedModel              string
+	MessagesDispatchModelConfig     OpenAIMessagesDispatchModelConfig
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -177,4 +178,18 @@ func matchModelPattern(pattern, model string) bool {
 	}
 
 	return false
+}
+
+// OpenAIMessagesDispatchModelConfig 控制 OpenAI messages 调度的模型级别配置。
+// （预留功能，尚未在 Ent schema 中定义字段）
+type OpenAIMessagesDispatchModelConfig struct {
+	Models map[string]string `json:"models,omitempty"`
+}
+
+// normalizeOpenAIMessagesDispatchModelConfig 规范化配置，清除空值。
+func normalizeOpenAIMessagesDispatchModelConfig(cfg OpenAIMessagesDispatchModelConfig) OpenAIMessagesDispatchModelConfig {
+	if len(cfg.Models) == 0 {
+		cfg.Models = nil
+	}
+	return cfg
 }

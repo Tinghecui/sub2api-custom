@@ -2295,7 +2295,10 @@ export default {
           'Request-side protocol mode for Anthropic `messages` / `count_tokens`. `compat` keeps the existing compatibility path, `auth_only` only replaces upstream auth, and `full` preserves the original request headers/body as much as possible while injecting only upstream auth.',
         passthroughModeCompat: 'compat (compatibility)',
         passthroughModeAuthOnly: 'auth_only (auth replacement only)',
-        passthroughModeFull: 'full (full passthrough)'
+        passthroughModeFull: 'full (full passthrough)',
+        forceClaudeCodeUpstream: 'Force Claude Code upstream',
+        forceClaudeCodeUpstreamDesc:
+          'When enabled, all requests forwarded via this account will include Claude Code client signatures (User-Agent, headers, system prompt, metadata). Use this when the upstream is another Sub2API instance with Claude Code client restriction enabled.'
       },
       modelRestriction: 'Model Restriction (Optional)',
       modelWhitelist: 'Model Whitelist',

@@ -1245,6 +1245,17 @@ func (a *Account) IsCodexCLIOnlyEnabled() bool {
 	return ok && enabled
 }
 
+// IsForceClaudeCodeUpstreamEnabled 返回账号是否启用"强制 CC 上游伪装"。
+// 启用后，转发到上游时强制注入 Claude Code 客户端特征（UA、headers、system prompt、metadata），
+// 使上游的 Claude Code 客户端验证通过。适用于上游为其他 Sub2API 实例的 API Key 账号。
+func (a *Account) IsForceClaudeCodeUpstreamEnabled() bool {
+	if a == nil || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra["force_claude_code_upstream"].(bool)
+	return ok && enabled
+}
+
 // WindowCostSchedulability 窗口费用调度状态
 type WindowCostSchedulability int
 

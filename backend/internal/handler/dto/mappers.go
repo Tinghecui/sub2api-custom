@@ -138,7 +138,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		ModelRoutingEnabled:         g.ModelRoutingEnabled,
 		MCPXMLInject:                g.MCPXMLInject,
 		DefaultMappedModel:          g.DefaultMappedModel,
-		MessagesDispatchModelConfig: g.MessagesDispatchModelConfig,
+		// MessagesDispatchModelConfig: g.MessagesDispatchModelConfig, // removed from Ent schema
 		SupportedModelScopes:        g.SupportedModelScopes,
 		AccountCount:                g.AccountCount,
 		ActiveAccountCount:          g.ActiveAccountCount,
@@ -605,7 +605,7 @@ func UsageLogFromServiceAdmin(l *service.UsageLog) *AdminUsageLog {
 		ModelMappingChain:     l.ModelMappingChain,
 		BillingTier:           l.BillingTier,
 		AccountRateMultiplier:       l.AccountRateMultiplier,
-		AccountStatsCost:            l.AccountStatsCost,
+		// AccountStatsCost:            l.AccountStatsCost, // removed from service type
 		OriginalCacheCreationTokens: l.OriginalCacheCreationTokens,
 		IPAddress:                   l.IPAddress,
 		Account:               AccountSummaryFromService(l.Account),
