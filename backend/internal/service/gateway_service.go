@@ -3851,7 +3851,12 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, fmt.Errorf("parse request: empty request")
 	}
 
-	if account != nil && account.IsAnthropicFullPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
+	// force CC upstream 策略：
+	// - CC 客户端 → 走 passthrough 完全透传（headers+body 一致性不能被破坏）
+	// - 非 CC 客户端 → 绕过 passthrough，走 CC 伪装路径注入 CC 特征
+	forceCC := account != nil && account.IsForceClaudeCodeUpstreamEnabled()
+	ccClient := IsClaudeCodeClient(ctx)
+	if account != nil && account.IsAnthropicFullPassthroughEnabled() && (!forceCC || ccClient) {
 		return s.forwardAnthropicFullPassthroughWithInput(ctx, c, account, anthropicPassthroughForwardInput{
 			Body:          parsed.Body,
 			RequestModel:  parsed.Model,
@@ -3861,7 +3866,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		})
 	}
 
-	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
+	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && (!forceCC || ccClient) {
 		passthroughBody := parsed.Body
 		passthroughModel := parsed.Model
 		if passthroughModel != "" {
@@ -3916,17 +3921,15 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	isClaudeCode := isClaudeCodeRequest(ctx, c, parsed)
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
-	// 账号级别强制 CC 上游伪装
+	// 账号级别强制 CC 上游伪装：仅对非 CC 客户端注入 CC 特征。
+	// CC 客户端自带完整的 headers+body 配套指纹，任何修改都会导致上游防篡改校验失败。
 	forceClaudeCodeUpstream := account.IsForceClaudeCodeUpstreamEnabled()
-	if forceClaudeCodeUpstream && !shouldMimicClaudeCode {
-		// 轻量伪装：仅注入缺失的 CC 必需字段（system prompt + metadata），不做 body 规范化。
-		// 这避免了 normalizeClaudeOAuthRequestBody 修改 body（删 temperature、加空 tools[] 等），
-		// 防止上游 Sub2API 的请求体完整性校验失败。
-		if !strings.Contains(strings.ToLower(reqModel), "haiku") &&
-			!systemIncludesClaudeCodePrompt(parsed.System) {
+	if forceClaudeCodeUpstream && !isClaudeCode {
+		// 补齐 system prompt（如果缺失）
+		if !systemIncludesClaudeCodePrompt(parsed.System) {
 			body = injectClaudeCodePrompt(body, parsed.System)
 		}
-		// 注入 metadata.user_id（如果客户端没有提供）
+		// 补齐 metadata.user_id（如果缺失）
 		if parsed.MetadataUserID == "" {
 			fakeDeviceID := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 			sessionID := uuid.NewString()
@@ -3935,9 +3938,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				body = next
 			}
 		}
-	}
-
-	if forceClaudeCodeUpstream {
+		// 强制走 CC 伪装路径（headers 会在 buildUpstreamRequest 中被统一覆盖）
 		shouldMimicClaudeCode = true
 	}
 
@@ -5833,6 +5834,30 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 				setHeaderRaw(req.Header, "X-Claude-Code-Session-Id", parsed.SessionID)
 			}
 		}
+	}
+
+	// force CC upstream 请求日志：记录完整 headers + body 用于调试上游拒绝问题
+	if mimicClaudeCode && account.IsForceClaudeCodeUpstreamEnabled() {
+		var hdrs []string
+		for k, v := range req.Header {
+			if strings.EqualFold(k, "x-api-key") || strings.EqualFold(k, "authorization") {
+				hdrs = append(hdrs, fmt.Sprintf("%s: [REDACTED]", k))
+			} else {
+				hdrs = append(hdrs, fmt.Sprintf("%s: %s", k, strings.Join(v, ",")))
+			}
+		}
+		sort.Strings(hdrs)
+		bodySummary := string(body)
+		if len(bodySummary) > 2000 {
+			bodySummary = bodySummary[:2000] + "...(truncated)"
+		}
+		slog.Info("force_cc_upstream_request",
+			"account_id", account.ID,
+			"url", req.URL.String(),
+			"headers", strings.Join(hdrs, " | "),
+			"body_len", len(body),
+			"body", bodySummary,
+		)
 	}
 
 	// === DEBUG: 打印上游转发请求（headers + body 摘要），与 CLIENT_ORIGINAL 对比 ===
@@ -8319,11 +8344,13 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		return fmt.Errorf("parse request: empty request")
 	}
 
-	if account != nil && account.IsAnthropicFullPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
+	forceCCCountTokens := account != nil && account.IsForceClaudeCodeUpstreamEnabled()
+	ccClientCountTokens := IsClaudeCodeClient(ctx)
+	if account != nil && account.IsAnthropicFullPassthroughEnabled() && (!forceCCCountTokens || ccClientCountTokens) {
 		return s.forwardCountTokensAnthropicFullPassthrough(ctx, c, account, parsed.Body)
 	}
 
-	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && !account.IsForceClaudeCodeUpstreamEnabled() {
+	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() && (!forceCCCountTokens || ccClientCountTokens) {
 		passthroughBody := parsed.Body
 		if reqModel := parsed.Model; reqModel != "" {
 			if mappedModel := account.GetMappedModel(reqModel); mappedModel != reqModel {
@@ -8349,8 +8376,8 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	isClaudeCode := isClaudeCodeRequest(ctx, c, parsed)
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
-	// 账号级别强制 CC 上游伪装
-	if account.IsForceClaudeCodeUpstreamEnabled() {
+	// 账号级别强制 CC 上游伪装（仅非 CC 客户端，CC 客户端走 passthrough 透传）
+	if account.IsForceClaudeCodeUpstreamEnabled() && !isClaudeCode {
 		shouldMimicClaudeCode = true
 	}
 
