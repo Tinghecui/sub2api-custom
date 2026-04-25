@@ -6082,7 +6082,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 			applyClaudeCodeMimicHeaders(req, reqStream)
 			incomingBeta := getHeaderRaw(req.Header, "anthropic-beta")
 			requiredBetas := []string{claude.BetaInterleavedThinking}
-			setHeaderRaw(req.Header, "anthropic-beta", mergeAnthropicBetaDropping(requiredBetas, incomingBeta, effectiveDropWithClaudeCodeSet))
+			setHeaderRaw(req.Header, "anthropic-beta", mergeAnthropicBetaDropping(requiredBetas, incomingBeta, effectiveDropSet))
 		} else if existingBeta := getHeaderRaw(req.Header, "anthropic-beta"); existingBeta != "" {
 			// apply beta policy filter to strip controlled tokens
 			setHeaderRaw(req.Header, "anthropic-beta", stripBetaTokensWithSet(existingBeta, effectiveDropSet))
@@ -8784,7 +8784,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCodeCT
 
 	// 账号级别强制 CC 上游伪装（仅非 CC 客户端，CC 客户端走 passthrough 透传）
-	if account.IsForceClaudeCodeUpstreamEnabled() && !isClaudeCode {
+	if account.IsForceClaudeCodeUpstreamEnabled() && !isClaudeCodeCT {
 		shouldMimicClaudeCode = true
 	}
 
